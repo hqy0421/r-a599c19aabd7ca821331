@@ -79,6 +79,8 @@ def evaluate(snapshot, query):
             revocations = trust.revocation_ids("certificates", key)
             rights = trust.recognition_paths(certificate["issuer"])
             reason = None
+            supported_rights = ()
+            output = None
             if revocations:
                 reason = "certificate_revoked"
             elif not within(certificate, query["at"]):
@@ -88,9 +90,19 @@ def evaluate(snapshot, query):
             elif not metrology.bounds(certificate, certificate["input_unit"]).covers(signal.envelope):
                 reason = "certificate_range_exceeded"
             else:
-                output = metrology.apply_certificate(signal, certificate)
-                if not instrument_range(snapshot.get("instruments", destination)).covers(output.envelope):
-                    reason = "destination_range_exceeded"
+                # The recognition chain is judged against the envelope just
+                # before THIS certificate is applied. Only chains whose every
+                # edge covers that whole closed envelope support the step;
+                # complementary half-range authorizations are never combined.
+                supported_rights = trust.supporting_paths(
+                    certificate["issuer"], signal.envelope
+                )
+                if not supported_rights:
+                    reason = "recognition_range_exceeded"
+                else:
+                    output = metrology.apply_certificate(signal, certificate)
+                    if not instrument_range(snapshot.get("instruments", destination)).covers(output.envelope):
+                        reason = "destination_range_exceeded"
             if reason:
                 item = {
                     "prefix": [step["certificate"] for step in steps],
@@ -105,7 +117,7 @@ def evaluate(snapshot, query):
             step = {
                 "certificate": key,
                 "issuer": certificate["issuer"],
-                "recognition_paths": [list(path) for path in rights],
+                "recognition_paths": [list(path) for path in supported_rights],
                 "input": signal.evidence(),
                 "output": output.evidence(),
             }

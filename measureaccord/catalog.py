@@ -111,13 +111,31 @@ def validate(db, kind, row):
         metrology.uncertainty(row["standard_uncertainty"], row["output_unit"])
         period(row)
     elif kind == "recognitions":
-        fields(row, "id", "acceptor", "issuer", "dimension", "from", "until")
+        required = {"id", "acceptor", "issuer", "dimension", "from", "until"}
+        allowed = required | {"min", "max", "unit"}
+        missing = required - set(row)
+        unknown = set(row) - allowed
+        if missing:
+            raise ValueError("expected fields: " + ", ".join(sorted(missing)))
+        if unknown:
+            raise ValueError("unexpected fields: " + ", ".join(sorted(unknown)))
         lookup(db, "labs", row["acceptor"])
         lookup(db, "labs", row["issuer"])
-        if row["dimension"] not in tuple(unit.dimension for unit in metrology.UNITS.values()):
+        dimensions = {definition.dimension for definition in metrology.UNITS.values()}
+        if row["dimension"] not in dimensions:
             raise ValueError("unknown recognition dimension")
         if row["acceptor"] == row["issuer"]:
             raise ValueError("a lab already recognizes its own certificates")
+        if ("min" in row) != ("max" in row):
+            raise ValueError("recognition range requires both min and max")
+        if "unit" in row:
+            range_unit = metrology.unit(row["unit"])
+            if range_unit.dimension != row["dimension"]:
+                raise ValueError("recognition range unit differs from dimension")
+        if "min" in row:
+            # Validates decimal strings, ordering and canonical conversion;
+            # the closed interval is reused at assessment time.
+            metrology.recognition_interval(row)
         period(row)
     elif kind == "readings":
         fields(row, "id", "instrument", "unit", "value", "standard_uncertainty", "observed_at")

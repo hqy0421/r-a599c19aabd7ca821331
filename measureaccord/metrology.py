@@ -28,6 +28,10 @@ UNITS = {
     "bar": Unit("pressure", Decimal(100000)),
 }
 
+# Canonical unit in which dimension-scoped records without an explicit unit
+# state their quantities.
+CANONICAL_UNITS = {"length": "m", "temperature": "K", "pressure": "Pa"}
+
 
 def number(value):
     if not isinstance(value, str) or len(value) > 40 or not DECIMAL_TEXT.fullmatch(value):
@@ -79,6 +83,19 @@ def bounds(record, code):
     if result.low > result.high:
         raise ValueError("minimum exceeds maximum")
     return result
+
+
+def recognition_interval(record):
+    """Closed calibration range of a recognition authorization in canonical units.
+
+    Recognition ranges are optional: a record without ``min``/``max`` is an
+    unrestricted authorization and returns ``None``. When ``unit`` is absent
+    the bounds are stated in the canonical unit of the recognition dimension.
+    """
+    if "min" not in record and "max" not in record:
+        return None
+    code = record.get("unit") or CANONICAL_UNITS[record["dimension"]]
+    return bounds(record, code)
 
 
 @dataclass(frozen=True)
